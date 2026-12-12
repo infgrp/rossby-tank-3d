@@ -82,7 +82,7 @@ table.pt td.a { color: var(--a); font-weight: 700; } table.pt td.b { color: var(
 .scale + .sl { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--dim); margin-top: 2px; }
 #sel { font-size: 14px; line-height: 1.65; color: var(--sub); }
 #sel b { color: var(--ink); }
-.row { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; color: var(--sub); } .row span { min-width: 84px; } .row input { flex: 1; min-width: 0; accent-color: var(--acc); } .row b { min-width: 82px; text-align: right; color: var(--ink); font-variant-numeric: tabular-nums; font-size: 14px; } .stats b { font-size: 14.5px; } .stats sup { font-size: 10px; } .tag small { font-weight: 400; font-size: 11.5px; } .tag.low { background: #ff5a4a; color: #fff; font-weight: 700; border: 0; border-radius: 50%; padding: 3px 7px; } .tag.high { background: #4a7dff; color: #fff; font-weight: 700; border: 0; border-radius: 50%; padding: 3px 7px; } .legend i { border-radius: 3px; margin-right: 2px; }
+.row { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; color: var(--sub); } .row span { min-width: 84px; } .row input { flex: 1; min-width: 0; accent-color: var(--acc); } .row b { min-width: 82px; text-align: right; color: var(--ink); font-variant-numeric: tabular-nums; font-size: 14px; } .stats b { font-size: 14.5px; } .stats sup { font-size: 10px; } .tag small { font-weight: 400; font-size: 11.5px; } .tag.low { background: #ff5a4a; color: #fff; font-weight: 700; border: 0; border-radius: 50%; padding: 3px 7px; } .tag.high { background: #4a7dff; color: #fff; font-weight: 700; border: 0; border-radius: 50%; padding: 3px 7px; } .legend i { border-radius: 3px; margin-right: 2px; } #lookBtn { margin-left: auto; flex: none; padding: 7px 14px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255,255,255,.06); font-size: 13.5px; white-space: nowrap; } #lookBtn:hover { border-color: var(--acc); } @media (max-width: 860px) { #lookBtn { font-size: 12px; padding: 6px 9px; } }
 @media (max-width: 860px) {
   main { flex-direction: column; } #stage { flex: none; height: 60vh; }
   #panel { width: 100%; flex: 1; border-left: 0; border-top: 1px solid var(--line); }
@@ -302,8 +302,38 @@ function phys(om, dT) {
   const sig0 = (0.31 * Math.sqrt(G0 * ALPHA * dT * DEP)) / LG, Uh = (0.03 * Math.sqrt(G0 * ALPHA * dT * DEP)) / (1 + (om / 0.3) ** 2);
   return { om, dT, f, Ro, Ta, N, UT, UM, U, damp, gr, mStar, mSel: reg === "sym" ? 0 : mSel, gSel, reg, sig0, Uh };
 }
+// ───────── 겉모습: 사실적으로 ↔ 단순하게 (주소 ?look=flat 이면 단순하게) ─────────
+let REAL = new URLSearchParams(location.search).get("look") !== "flat", FX = [], RMT = null, ripT = null, steam = null, inkD = null, cloudN = null;
+const keep = (x) => { FX.push(x); return x; };
+function cleanFX() {   // 앞 장면에서 만든 재질·텍스처·그림자·입자를 치운다
+  for (const x of FX) { try { x.dispose(); } catch (e) { /* 무시 */ } }
+  FX = []; RMT = null; ripT = null; steam = null; inkD = null; cloudN = null; scene.environmentTexture = null; sun.intensity = 0.7; hemi.intensity = 0.85; sun.direction.set(0.4, -0.7, 1); sun.direction.normalize();
+}
+function tex(url, us = 1, vs = 1) { const t = keep(new B.Texture(url, scene)); t.uScale = us; t.vScale = vs; return t; }
+function pbr(o) {
+  const m = keep(new B.PBRMaterial("pbr", scene)); m.albedoColor = C3.FromHexString(o.c || "#ffffff"); m.metallic = o.m ?? 0; m.roughness = o.r ?? 0.5;
+  if (o.a != null && o.a < 1) { m.alpha = o.a; m.backFaceCulling = false; } if (o.e) m.emissiveColor = C3.FromHexString(o.ec || o.c).scale(o.e); return m;
+}
+function softTex(peak) { const d = keep(new B.DynamicTexture("soft", { width: 64, height: 64 }, scene, true)), g = d.getContext(), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, `rgba(255,255,255,${peak})`); gr.addColorStop(0.55, `rgba(255,255,255,${peak * 0.45})`); gr.addColorStop(1, "rgba(255,255,255,0)"); g.clearRect(0, 0, 64, 64); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); d.hasAlpha = true; d.update(); return d; }
+function rippleTex() {   // 잔물결 법선 지도(이어 붙여도 끊기지 않게 정수 파수만 쓴다)
+  const n = 256, d = keep(new B.DynamicTexture("rip", { width: n, height: n }, scene, true)), g = d.getContext(), im = g.createImageData(n, n), W = [[3, 1, 0.5, 0.3], [1, 4, 0.4, 1.7], [5, 3, 0.25, 2.2], [2, 7, 0.2, 0.9], [8, 2, 0.14, 4.1], [6, 9, 0.1, 5.3]];
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { let dx = 0, dy = 0; for (const [a, b, h, p] of W) { const c = h * Math.cos(6.2832 * (a * x + b * y) / n + p); dx += a * c; dy += b * c; } const k = (y * n + x) * 4, l = Math.hypot(dx * 0.22, dy * 0.22, 1); im.data[k] = 127.5 + 127.5 * (-dx * 0.22 / l); im.data[k + 1] = 127.5 + 127.5 * (-dy * 0.22 / l); im.data[k + 2] = 127.5 + 127.5 / l; im.data[k + 3] = 255; }
+  g.putImageData(im, 0, 0); d.update(); return d;
+}
+function brushedTex() {   // 선반으로 깎은 금속 원판의 동심원 결
+  const d = keep(new B.DynamicTexture("brush", { width: 512, height: 512 }, scene, true)), g = d.getContext(); g.fillStyle = "#aeb4bb"; g.fillRect(0, 0, 512, 512);
+  for (let r = 1; r < 362; r++) { const v = 150 + Math.floor(Math.random() * 70); g.strokeStyle = `rgb(${v},${v + 2},${v + 5})`; g.lineWidth = 1.2; g.beginPath(); g.arc(256, 256, r, 0, 6.2832); g.stroke(); }
+  d.update(); return d;
+}
+function setLook(real) {
+  REAL = real; S.heat = !real; const u = new URL(location.href); if (real) u.searchParams.delete("look"); else u.searchParams.set("look", "flat");
+  try { history.replaceState(null, "", u); } catch (e) { /* 무시 */ }
+  const b = document.getElementById("lookBtn"); if (b) b.textContent = real ? "겉모습: 사실적으로" : "겉모습: 단순하게";
+  const t = TL.t; rebuild(); TL.t = t; buildPanel();
+}
+{ const b = document.createElement("button"); b.id = "lookBtn"; b.type = "button"; b.title = "사실적인 재질과 단순한 그림을 바꿔 본다"; b.textContent = REAL ? "겉모습: 사실적으로" : "겉모습: 단순하게"; b.onclick = () => setLook(!REAL); document.querySelector(".top").appendChild(b); }
 // ───────── 실험 상태(탭을 바꿔도 이어진다) ─────────
-const S = { om: 1.09, dT: 20, spd: 4, view: "cam", tr: "al", heat: true, t: 0, phi: 0, A: new Float64Array(NM), ph: new Float64Array(NM), det: new Float64Array(NM), wf: 0, P: null, dirty: true };
+const S = { om: 1.09, dT: 20, spd: 4, view: "cam", tr: "al", heat: !REAL, t: 0, phi: 0, A: new Float64Array(NM), ph: new Float64Array(NM), det: new Float64Array(NM), wf: 0, P: null, dirty: true };
 for (let m = 1; m < NM; m++) { S.A[m] = 2e-4 * LG * (0.6 + rnd()); S.ph[m] = rr(0, 6.28); S.det[m] = rr(-0.6, 0.6); }
 S.P = phys(S.om, S.dT);
 function gauss() { return Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(6.2832 * Math.random()); }
@@ -364,7 +394,7 @@ function ring(r1, r2, y0, y1, mat, info, arc = 1) {
   const m = B.MeshBuilder.CreateLathe("rg", { shape: [v3(r1, y0), v3(r2, y0), v3(r2, y1), v3(r1, y1), v3(r1, y0)], tessellation: 72, arc, sideOrientation: B.Mesh.DOUBLESIDE }, scene);
   m.material = mat; if (info) m.metadata = { info }; else m.isPickable = false; return m;
 }
-function wall(r, h, arc = 1) { const m = B.MeshBuilder.CreateCylinder("gl", { diameter: 2 * r, height: h, tessellation: 72, cap: B.Mesh.NO_CAP, arc, sideOrientation: B.Mesh.DOUBLESIDE }, scene); m.position.y = h / 2; m.material = GLASS(); m.isPickable = false; return m; }
+function wall(r, h, arc = 1) { if (REAL) return ring(r - 0.14, r + 0.14, 0, h, RMT.glass, null, arc); const m = B.MeshBuilder.CreateCylinder("gl", { diameter: 2 * r, height: h, tessellation: 72, cap: B.Mesh.NO_CAP, arc, sideOrientation: B.Mesh.DOUBLESIDE }, scene); m.position.y = h / 2; m.material = GLASS(); m.isPickable = false; return m; }
 const GLASS = () => { const m = M("#d6efff", { a: 0.14, e: 0.25, s: 0.9 }); return m; };
 function vcMat(alpha) { const m = new B.StandardMaterial("vc", scene); m.disableLighting = true; m.emissiveColor = C3.White(); m.diffuseColor = C3.Black(); m.specularColor = C3.Black(); m.backFaceCulling = false; m.alpha = alpha; return m; }
 function gridMesh(nu, nv, posf, alpha) {   // 꼭짓점마다 색을 바꾸는 격자면
@@ -378,7 +408,8 @@ let root, surf, flakes, ices = [], gantry, benchN, tankTags = [];
 const wp = (r, th, y) => { const a = th + S.phi; return v3(r * SC * Math.cos(a), y, r * SC * Math.sin(a)); };
 function buildApparatus(half) {
   const arc = half ? 0.5 : 1, H = DEP * SC;
-  root = new B.TransformNode("root", scene); hemi.intensity = 0.85;
+  cleanFX(); if (REAL) RMT = { glass: (() => { const m = pbr({ c: "#eaf6ff", r: 0.03, a: 0.13 }); m.indexOfRefraction = 1.5; return m; })() };
+  root = new B.TransformNode("root", scene);
   const kids = [];
   const bottom = B.MeshBuilder.CreateDisc("bt", { radius: RC * SC, tessellation: 72, arc, sideOrientation: B.Mesh.DOUBLESIDE }, scene); bottom.rotation.x = Math.PI / 2; bottom.position.y = 0.02; bottom.material = M("#0e1622", { e: 0.1, s: 0.1 }); bottom.isPickable = false; kids.push(bottom);
   kids.push(wall(RA * SC, H + 1.6, arc), wall(RB * SC, H + 1.6, arc), wall(RC * SC, H + 1.6, arc));
@@ -404,6 +435,7 @@ function buildApparatus(half) {
   const cb = B.MeshBuilder.CreateBox("cb", { width: 3.4, height: 2.4, depth: 2.4 }, scene); cb.position.y = 28; cb.material = M("#232a36", { s: 0.6 }); cb.parent = gantry; cb.metadata = { info: INFO.cam };
   const ln = B.MeshBuilder.CreateCylinder("ln", { diameterTop: 1.3, diameterBottom: 1.7, height: 1.4 }, scene); ln.position.y = 26.2; ln.material = M("#3b4658", { s: 0.9 }); ln.parent = gantry; ln.metadata = { info: INFO.cam };
   if (half) gantry.setEnabled(false);
+  const gparts = gantry.getChildMeshes();
   for (const k of kids) k.parent = root;
   // 실험대(돌지 않는다)
   benchN = new B.TransformNode("bench", scene);
@@ -417,25 +449,65 @@ function buildApparatus(half) {
   const ps = B.MeshBuilder.CreateBox("ps", { width: 12, height: 6, depth: 8 }, scene); ps.position.set(-32, -4.2, 22); ps.material = M("#2c3a4c", { s: 0.4 }); ps.isPickable = false; ps.parent = benchN;
   const kn = B.MeshBuilder.CreateCylinder("kn", { diameter: 2.4, height: 1 }, scene); kn.rotation.x = Math.PI / 2; kn.position.set(-32, -3.4, 17.6); kn.material = M("#7fe7ff", { e: 0.6 }); kn.isPickable = false; kn.parent = benchN;
   const bk = B.MeshBuilder.CreateCylinder("bk", { diameter: 9, height: 10, tessellation: 40 }, scene); bk.position.set(33, -2.2, -22); bk.material = M("#cfe9ff", { a: 0.28, s: 0.9 }); bk.isPickable = false; bk.parent = benchN;
+  if (REAL) realize(half, { kids, tt, gparts, bn, base, ps, bk });
+}
+function realize(half, o) {   // 사실적으로: 사진 재질, 유리·물·얼음·금속, 그림자, 김
+  const H = DEP * SC, arc = half ? 0.5 : 1, k = o.kids;
+  scene.environmentTexture = keep(B.CubeTexture.CreateFromPrefilteredData("textures/studio.env", scene)); scene.environmentIntensity = 0.85; sun.intensity = 1.5; hemi.intensity = 0.55;
+  ripT = rippleTex(); ripT.uScale = 10; ripT.vScale = 2;
+  k[0].material = pbr({ c: "#07090c", r: 0.85 });
+  k[4].material = pbr({ c: "#8cc4f0", r: 0.2, a: 0.26 }); k[5].material = pbr({ c: "#ff9470", r: 0.2, a: 0.24 }); k[6].material = pbr({ c: "#9cc0da", r: 0.2, a: 0.05 });
+  for (const i of [4, 5, 6]) { k[i].material.useRadianceOverAlpha = false; k[i].material.useSpecularOverAlpha = false; k[i].material.environmentIntensity = 0.3; }
+  // 수면(잔물결과 반사)
+  const wt = pbr({ c: "#0c2030", r: 0.05, a: 0.16 }); wt.bumpTexture = ripT; wt.bumpTexture.level = 0.5; wt.environmentIntensity = 0.5;
+  for (const [r1, r2, y] of [[0.02, RA * SC - 0.15, H * 0.96], [RA * SC + 0.15, RB * SC - 0.15, H - 0.02], [RB * SC + 0.15, RC * SC - 0.15, H * 0.96]]) {
+    const m = B.MeshBuilder.CreateLathe("wt", { shape: [v3(r1, y), v3(r2, y)], tessellation: 72, arc, sideOrientation: B.Mesh.DOUBLESIDE }, scene); m.material = wt; m.isPickable = false; m.parent = root;
+  }
+  // 얼음: 맑은 겉과 뿌연 속
+  const im = pbr({ c: "#f3fbff", r: 0.1, a: 0.5, e: 0.12 }), core = M("#ffffff", { a: 0.5, e: 0.75, s: 0.1 });
+  for (const c of ices) { c.material = im; const q = B.MeshBuilder.CreateSphere("ic", { diameter: 0.62, segments: 6 }, scene); q.scaling.set(1.05, 0.9, 1.1); q.material = core; q.isPickable = false; q.parent = c; }
+  // 금속 회전판·받침
+  const bm = pbr({ c: "#8d949c", m: 1, r: 0.46 }); bm.albedoTexture = brushedTex(); o.tt.material = bm;
+  const steel = pbr({ c: "#b9c0c9", m: 1, r: 0.3 }), dark = pbr({ c: "#1c2026", m: 0.2, r: 0.45 });
+  o.gparts.forEach((m) => (m.material = /^g[pb]$/.test(m.name) ? steel : dark));
+  o.base.material = pbr({ c: "#2a2f37", m: 0.7, r: 0.42 }); o.ps.material = pbr({ c: "#39414c", m: 0.3, r: 0.5 }); o.bk.material = RMT.glass;
+  // 나무 탁자(사진 재질)
+  const wd = pbr({ c: "#ffffff", r: 0.62 }); wd.albedoTexture = tex("textures/wood_diff.jpg", 2.4, 2); wd.bumpTexture = tex("textures/wood_nor_gl.jpg", 2.4, 2); wd.invertNormalMapY = true; o.bn.material = wd;
+  // 부드러운 그림자
+  sun.position = sun.direction.scale(-90);
+  const sg = keep(new B.ShadowGenerator(1024, sun)); sg.useBlurExponentialShadowMap = true; sg.blurKernel = 28; sg.darkness = 0.45; sg.bias = 0.002;
+  [o.tt, o.base, o.ps, o.bk, ...o.gparts, ...ices].forEach((m) => sg.addShadowCaster(m)); o.bn.receiveShadows = true;
+  // 더운물에서 오르는 김
+  steam = keep(new B.ParticleSystem("steam", 260, scene)); steam.particleTexture = softTex(0.5); steam.emitter = new V(0, H, 0);
+  steam.startPositionFunction = (wm, p) => { const a = half ? Math.random() * Math.PI : Math.random() * 6.2832, r = rr(RB * SC + 0.5, RC * SC - 0.5); p.set(r * Math.cos(a), H * 0.96, r * Math.sin(a)); };
+  steam.startDirectionFunction = (wm, d) => d.set(rr(-0.25, 0.25), 1, rr(-0.25, 0.25));
+  steam.minEmitPower = 0.8; steam.maxEmitPower = 1.6; steam.minLifeTime = 2.2; steam.maxLifeTime = 4.2; steam.minSize = 1.6; steam.maxSize = 4.2; steam.emitRate = 10 + S.dT * 1.2;
+  steam.color1 = new B.Color4(1, 1, 1, 0.16); steam.color2 = new B.Color4(1, 0.97, 0.94, 0.1); steam.colorDead = new B.Color4(1, 1, 1, 0); steam.blendMode = B.ParticleSystem.BLENDMODE_STANDARD; steam.gravity = new V(0, 0.25, 0); steam.start();
 }
 function buildSurface(th0, th1, nt) {
   const y = DEP * SC + 0.03;
   surf = gridMesh(nt, 20, (u, v, p) => { const th = lerp(th0, th1, u), r = lerp(RA, RB, v) * SC; p[0] = r * Math.cos(th); p[1] = y; p[2] = r * Math.sin(th); }, 0.8);
   surf._th0 = th0; surf._th1 = th1; surf.parent = root;
 }
-function paintSurface() {
+function paintSurface(force) {
+  const heat = S.heat || force; if (ripT) { ripT.uOffset += 0.0006; ripT.vOffset += 0.0009; } if (steam) steam.emitRate = 10 + S.dT * 1.2;
   const c = surf._col, nu = surf._nu, nv = surf._nv; let k = 0;
-  for (let j = 0; j <= nv; j++) { const r = lerp(RA, RB, j / nv); for (let i = 0; i <= nu; i++, k += 4) { const t = tempN(r, lerp(surf._th0, surf._th1, i / nu)); tcol(t, c, k); c[k + 3] = S.heat ? 1 : 0.0; } }
-  surf.updateVerticesData(B.VertexBuffer.ColorKind, c); surf.visibility = S.heat ? 1 : 0;
+  for (let j = 0; j <= nv; j++) { const r = lerp(RA, RB, j / nv); for (let i = 0; i <= nu; i++, k += 4) { const t = tempN(r, lerp(surf._th0, surf._th1, i / nu)); tcol(t, c, k); c[k + 3] = heat ? 1 : 0.0; } }
+  surf.updateVerticesData(B.VertexBuffer.ColorKind, c); surf.visibility = heat ? 1 : 0;
 }
 const tv = new V(), td = new V();
 function drawFlakes() {
-  const y = DEP * SC + 0.09, ink = S.tr === "ink";
+  const y = DEP * SC + 0.09, ink = S.tr === "ink", soft = ink && inkD;
+  if (inkD) { inkD.m.setEnabled(!!soft); flakes.m.setEnabled(!soft); }
+  if (soft) {   // 물에 퍼지는 물감
+    for (let i = 0; i < NP; i++) { const r = TR.r[i] * SC, th = TR.th[i]; tv.set(r * Math.cos(th), y, r * Math.sin(th)); inkD.set(i, tv, null, 1.5, 1, 1.5); inkD.col[i * 4] = TR.c[i * 3]; inkD.col[i * 4 + 1] = TR.c[i * 3 + 1]; inkD.col[i * 4 + 2] = TR.c[i * 3 + 2]; }
+    inkD.flush(true); return;
+  }
   for (let i = 0; i < NP; i++) {
     const r = TR.r[i], th = TR.th[i]; vel(r, th); const cs = Math.cos(th), sn = Math.sin(th), sp = Math.hypot(vR, vT);
     tv.set(r * SC * cs, y, r * SC * sn); td.set(vR * cs - vT * sn, 0, vR * sn + vT * cs); if (sp < 1e-6) td.set(-sn, 0, cs);
     if (ink) flakes.set(i, tv, null, 0.3, 0.05, 0.3); else flakes.set(i, tv, td, 0.075, clamp(sp * 42, 0.1, 1.5), 0.075);
-    if (ink) { flakes.col[i * 4] = TR.c[i * 3]; flakes.col[i * 4 + 1] = TR.c[i * 3 + 1]; flakes.col[i * 4 + 2] = TR.c[i * 3 + 2]; } else { const b = 0.72 + 0.28 * ((i * 7) % 10) / 10; flakes.col[i * 4] = b; flakes.col[i * 4 + 1] = b; flakes.col[i * 4 + 2] = b * 1.02; }
+    if (ink) { flakes.col[i * 4] = TR.c[i * 3]; flakes.col[i * 4 + 1] = TR.c[i * 3 + 1]; flakes.col[i * 4 + 2] = TR.c[i * 3 + 2]; } else { const b = REAL ? Math.min(1, 0.6 + 0.9 * Math.abs(Math.sin(th * 1.5 + i * 1.7 + S.phi)) ** 12 + 0.22 * ((i * 7) % 10) / 10) : 0.72 + 0.28 * ((i * 7) % 10) / 10; flakes.col[i * 4] = b; flakes.col[i * 4 + 1] = b; flakes.col[i * 4 + 2] = b * 1.02; }
   }
   flakes.flush(true);
 }
@@ -450,6 +522,7 @@ function setView(v, tween) {
 function buildTank() {
   buildApparatus(false); buildSurface(0, 6.2832, 144);
   const bx = B.MeshBuilder.CreateBox("fl", { size: 1 }, scene); bx.parent = root; flakes = new Dyn(bx, NP, "#ffffff", INFO.flake, UNLIT); flakes.m.isPickable = false;
+  if (REAL) { const q = B.MeshBuilder.CreateGround("ink", { width: 1, height: 1 }, scene); q.parent = root; const im = keep(new B.StandardMaterial("inkm", scene)); im.disableLighting = true; im.emissiveColor = C3.White(); im.diffuseColor = C3.Black(); im.specularColor = C3.Black(); im.opacityTexture = softTex(0.62); im.disableDepthWrite = true; im.backFaceCulling = false; inkD = new Dyn(q, NP, "#ffffff", null, im); }
   camera.lowerRadiusLimit = 8; camera.upperRadiusLimit = 110;
   tag("얼음물 <b>극</b>", () => wp(0, 0, 12.6), "hot"); tag("더운물 <b>적도</b>", () => wp((RB + RC) / 2, 2.4, 12.4), "na");
   tag("실험 물 (중위도 대기)", () => (S.view === "cam" ? null : wp(RM, 4.2, 11.6)), "dim");
@@ -514,7 +587,7 @@ function viewCard() {
   return `<section class="card"><h3>보는 방법</h3>
     <div class="opts"><span class="lab">시점</span><button data-view="cam">회전판 카메라</button><button data-view="co">함께 돌며 비스듬히</button><button data-view="lab">실험실에서</button></div>
     <div class="opts"><span class="lab">추적자</span><button data-tr="al">알루미늄 가루</button><button data-tr="ink">잉크 (처음 자리의 색)</button></div>
-    <div class="opts"><span class="lab">수면 온도 색</span><button data-heat="1">켜기</button><button data-heat="0">끄기</button></div>
+    <div class="opts"><span class="lab">수면</span><button data-heat="0">실제처럼</button><button data-heat="1">온도 색</button></div>
     ${lg([["#2a4dff", "찬물"], ["#40d1ff", ""], ["#ffd94d", ""], ["#ff4a3b", "더운물"]])}</section>`;
 }
 function statCard() {
@@ -604,6 +677,7 @@ function buildSection() {
   sec = [-1, 1].map((sg) => { const m = gridMesh(120, 80, (u, v, p) => { p[0] = sg * lerp(RA, RB, u) * SC; p[1] = 0.05 + v * (H - 0.05); p[2] = -0.03; }, 1); m.metadata = { info: INFO.sect }; m.isPickable = true; m._sg = sg; return m; });
   // 얼음물·더운물 단면
   for (const [x0, x1, hex] of [[-RA, RA, "#8fcaff"], [RB, RC, "#ff8a5c"], [-RC, -RB, "#ff8a5c"]]) { const p = B.MeshBuilder.CreatePlane("sp", { width: (x1 - x0) * SC - 0.3, height: H * 0.96 }, scene); p.position.set(((x0 + x1) / 2) * SC, H * 0.48, -0.02); p.material = M(hex, { a: 0.75, e: 0.55 }); p.isPickable = false; }
+  if (REAL) { const gp = B.MeshBuilder.CreatePlane("cutg", { width: 2 * RC * SC, height: H + 1.6 }, scene); gp.position.set(0, (H + 1.6) / 2, -0.07); gp.material = RMT.glass; gp.isPickable = false; }
   const sp = sphereM(8); secP = new Dyn(sp, 240, "#ffffff", null, UNLIT);
   secP.u = Float32Array.from({ length: 240 }, () => Math.random());
   twA = [];
@@ -613,16 +687,16 @@ function buildSection() {
     sh.rotation.x = Math.PI / 2; hd.rotation.x = Math.PI / 2; sh.parent = n; hd.parent = n; sh.material = hd.material = M("#ffffff", { e: 0.7 }); sh.metadata = hd.metadata = { info: INFO.tw }; n._sh = sh; n._hd = hd; n._z = z; n._sg = sg; twA.push(n);
   }
   camera.lowerRadiusLimit = 8; camera.upperRadiusLimit = 90;
-  tag("차가운 안쪽 벽 <b>극</b>", v3(0, 12.3, 0), "hot"); tag("따뜻한 바깥벽 <b>적도</b>", v3(14.3, 12.3, 0), "na"); tag("따뜻한 바깥벽 <b>적도</b>", v3(-14.3, 12.3, 0), "na");
+  tag("차가운 안쪽 벽 <b>극</b>", v3(0, 13.6, 0), "hot"); tag("따뜻한 바깥벽 <b>적도</b>", v3(14.3, 12.3, 0), "na"); tag("따뜻한 바깥벽 <b>적도</b>", v3(-14.3, 12.3, 0), "na");
   tag("온도풍: 위로 갈수록 빠른 흐름", () => v3(RM * SC, 11.2, -3), "dim");
   tag("뒤집힘 순환 (해들리 순환형)", () => (S.wf < 0.5 ? v3(-RM * SC, 5, -0.4) : null), "big");
   tag("기울어진 등온면을 따라 엇갈려 흐른다", () => (S.wf >= 0.5 ? v3(-RM * SC, 5, -0.4) : null), "big");
-  tag("수면의 파동", () => (S.wf >= 0.5 ? v3(0, 10.6, 10) : null), "dim");
+  tag("수면의 파동", () => (S.wf >= 0.5 ? v3(0, 9.4, 10) : null), "dim");
   S.dirty = true;
 }
 const sp3 = new V();
 function updSection(t, dt) {
-  simStep(dt); frameConst(); S.phi = 0; root.rotation.y = 0; paintSurface();
+  simStep(dt); frameConst(); S.phi = 0; root.rotation.y = 0; paintSurface(true);
   const w = S.wf, H = DEP * SC, P = S.P;
   for (const m of sec) { const c = m._col; let k = 0; for (let j = 0; j <= m._nv; j++) for (let i = 0; i <= m._nu; i++, k += 4) { const T = secT(i / m._nu, j / m._nv, w); tcol(T, c, k); const fr = Math.abs(((T * 9) % 1) - 0.5); const dk = 1 - 0.55 * smooth(0.36, 0.5, fr); c[k] *= dk; c[k + 1] *= dk; c[k + 2] *= dk; } m.updateVerticesData(B.VertexBuffer.ColorKind, c); }
   const tmp = [0, 0, 0], sdt = TL.playing ? dt * S.spd : 0;
@@ -654,11 +728,26 @@ const ST4 = [
 const jetLat = (lon, t, amp) => 52 - amp * (11 * Math.cos(ES.m * (lon - 4 * t) * D2R) + 2.5 * Math.cos((ES.m - 1) * (lon - 2.4 * t) * D2R + 1));
 const jetDer = (lon, t, amp) => amp * (11 * ES.m * Math.sin(ES.m * (lon - 4 * t) * D2R) + 2.5 * (ES.m - 1) * Math.sin((ES.m - 1) * (lon - 2.4 * t) * D2R + 1)) * D2R;   // d(lat)/d(lon) (도/도)
 function buildEarth() {
-  hemi.intensity = 1.05;
+  cleanFX(); hemi.intensity = 1.05;
   const e = B.MeshBuilder.CreateSphere("earth", { diameter: 2 * ER, segments: 72 }, scene), em = new B.StandardMaterial("em", scene);
   em.diffuseTexture = new B.Texture("textures/earth.jpg", scene); em.specularColor = new C3(0.06, 0.06, 0.08); em.emissiveColor = new C3(0.22, 0.22, 0.24); e.material = em; e.metadata = { info: INFO.earth };
   e.rotation.z = Math.PI;   // 기본 구는 남극이 위로 온다 → 뒤집어 북극을 위로(경도는 LL 과 맞춤)
   const at = B.MeshBuilder.CreateSphere("at", { diameter: 2 * ER * 1.045, segments: 48 }, scene), am = new B.StandardMaterial("am", scene); am.diffuseColor = C3.FromHexString("#4aa3ff"); am.alpha = 0.10; am.emissiveColor = C3.FromHexString("#2a6fd0"); am.specularColor = C3.Black(); at.material = am; at.isPickable = false;
+  if (REAL) {   // 사실적으로: 지형 요철, 바다 반짝임, 구름층, 대기 테두리, 별
+    hemi.intensity = 0.8; sun.intensity = 1.25; sun.direction.set(0.55, -0.62, -0.5); sun.direction.normalize();
+    em.diffuseTexture.dispose(); em.diffuseTexture = tex("textures/earth.jpg"); em.bumpTexture = tex("textures/earth_normal.jpg"); em.bumpTexture.level = 1.4; em.specularTexture = tex("textures/earth_specular.png"); em.specularColor = new C3(0.75, 0.72, 0.62); em.specularPower = 28; em.emissiveColor = new C3(0.1, 0.1, 0.11); keep(em);
+    cloudN = new B.TransformNode("cloudN", scene);
+    const cl = B.MeshBuilder.CreateSphere("clouds", { diameter: 2 * ER * 1.007, segments: 64 }, scene), cm = keep(new B.StandardMaterial("cm", scene));
+    cm.diffuseColor = C3.White(); cm.emissiveColor = new C3(0.42, 0.42, 0.44); cm.specularColor = C3.Black(); cm.opacityTexture = tex("textures/earth_clouds.jpg"); cm.opacityTexture.getAlphaFromRGB = true; cm.alpha = 0.85;
+    cl.material = cm; cl.rotation.z = Math.PI; cl.parent = cloudN; cl.isPickable = false;
+    at.dispose();
+    for (const [k, al] of [[1.025, 0.3], [1.05, 0.17], [1.085, 0.08]]) {   // 푸른 대기 테두리(뒤쪽 면만 그려 가장자리에만 보인다)
+      const rim = B.MeshBuilder.CreateSphere("rim", { diameter: 2 * ER * k, segments: 48, sideOrientation: B.Mesh.BACKSIDE }, scene), rm = keep(new B.StandardMaterial("rm", scene));
+      rm.disableLighting = true; rm.diffuseColor = C3.Black(); rm.specularColor = C3.Black(); rm.emissiveColor = C3.FromHexString("#5fb2ff"); rm.alpha = al; rim.material = rm; rim.isPickable = false;
+    }
+    const sk = B.MeshBuilder.CreateSphere("sky", { diameter: 900, segments: 24, sideOrientation: B.Mesh.BACKSIDE }, scene), sm = keep(new B.StandardMaterial("skm", scene));
+    sm.disableLighting = true; sm.diffuseColor = C3.Black(); sm.specularColor = C3.Black(); sm.emissiveTexture = tex("textures/stars.jpg"); sm.emissiveColor = C3.Black(); sm.emissiveTexture.level = 1.6; sk.material = sm; sk.isPickable = false; sk.infiniteDistance = true;
+  }
   // 찬 공기(극 쪽) 덮개
   const NL = 180, NRg = 8; E.NL = NL; E.NRg = NRg;
   E.cap = gridMesh(NL, NRg, (u, v, p) => { const q = LL(lerp(90, 52, v), u * 360, 1.012); p[0] = q.x; p[1] = q.y; p[2] = q.z; }, 0.42); E.cap.metadata = { info: INFO.cold }; E.cap.isPickable = true;
@@ -686,7 +775,7 @@ function etag(k, frac, kind) {   // frac: 기압골에서 동쪽으로 몇 파�
 }
 const ev = new V(), ed = new V(), e2 = new V();
 function updEarth(t, dt) {
-  if (TL.playing) E.t += dt * TL.speed; const st = stageIdx(t);
+  if (TL.playing) E.t += dt * TL.speed; const st = stageIdx(t); if (cloudN && TL.playing) cloudN.rotation.y -= 0.012 * dt * TL.speed;   // 구름은 서 → 동으로 흐른다
   const amp = (E.amp = smooth(15.5, 19, t)), tt = E.t, NL = E.NL, NRg = E.NRg; let k = 0;
   for (let j = 0; j <= NRg; j++) for (let i = 0; i <= NL; i++, k += 3) { const lon = (i / NL) * 360; LL(lerp(90, jetLat(lon, tt, amp), j / NRg), lon, 1.012, ev); E.pos[k] = ev.x; E.pos[k + 1] = ev.y; E.pos[k + 2] = ev.z; }
   E.cap.updateVerticesData(B.VertexBuffer.PositionKind, E.pos);

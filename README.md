@@ -17,7 +17,8 @@
 - 회전 속도(약 1~48 회/분)와 안팎 온도 차(2~40 ℃) 슬라이더, "바로 가기" 단추(축대칭·파수 2~5·불규칙)
 - 실험 빠르기 ×1·×4·×16, "다시 섞기"(처음부터)
 - 시점: 회전판 카메라(위에서) · 함께 돌며 비스듬히 · 실험실에서
-- 추적자: 알루미늄 가루 · 잉크(처음 자리의 색), 수면 온도 색 켜기·끄기
+- 추적자: 알루미늄 가루 · 잉크(처음 자리의 색), 수면: 실제처럼 · 온도 색
+- 겉모습: 오른쪽 위 단추로 "사실적으로 ↔ 단순하게" 전환. 기본은 사실적으로, 주소에 `?look=flat` 을 붙이면 단순하게 시작한다
 - 마우스: 왼쪽 드래그 회전, 휠 확대, 오른쪽 드래그 이동, 구조를 누르면 설명
 - 스페이스: 멈춤/계속. ④ 탭은 ←/→ 로 단계 이동
 
@@ -42,8 +43,21 @@ py -3.12 D:\python_projects\_labkit\mklab.py D:\python_projects\rossby-tank-3d
 텍스처 때문에 `file://` 로는 ④ 탭의 지구가 보이지 않을 수 있습니다. `py -3.12 -m http.server` 로 열어 확인합니다.
 백엔드는 없습니다. Babylon.js 와 글꼴은 CDN 에서 받습니다.
 
+## 겉모습(사실적으로)
+
+내용·모형·수치는 두 겉모습에서 같다. 사실적 보기에서는 재질만 바뀐다.
+
+- 수조: 두께 있는 유리벽(PBR, 환경 반사), 반투명한 물과 잔물결 수면, 뿌연 속이 있는 얼음, 더운물에서 오르는 김(입자)
+- 추적자: 빛을 받아 반짝이는 알루미늄 가루, 물에 퍼지는 물감 같은 잉크. 수면 온도 색은 기본으로 끄고 "온도 색" 단추로 켠다(③ 탭 단면은 늘 온도 색)
+- 회전판: 동심원 결의 금속, 강철 카메라 받침, 나무 사진 재질 탁자, 부드러운 그림자
+- 지구: 지형 요철(법선 지도), 바다 반짝임(반사 지도), 서 → 동으로 흐르는 구름층, 푸른 대기 테두리, 별 배경
+
 ## 출처
 
 - 지구 텍스처 `textures/earth.jpg`: Solar System Scope (https://www.solarsystemscope.com/textures/), CC BY 4.0
+- 지구 요철·반사·구름·별 `textures/earth_normal.jpg`, `earth_specular.png`, `earth_clouds.jpg`, `stars.jpg`: Solar System Scope, CC BY 4.0 (구름·별은 2k 로 줄임)
+- 나무 탁자 `textures/wood_diff.jpg`, `wood_nor_gl.jpg`: Poly Haven "Wood Table 001" (https://polyhaven.com/a/wood_table_001), CC0
+- 환경 반사 `textures/studio.env`: Babylon.js 예제 자산 (https://assets.babylonjs.com/environments/studio.env)
+- 잔물결·금속 결·김·잉크 번짐은 코드로 그린 텍스처이다
 - 영역도의 좌표와 실험값: Fultz(1959), Hide(1958), Fowlis & Hide(1965), Hide & Mason(1975)의 회전 고리 수조 실험
 - 경압 불안정 이론: E. T. Eady (1949), "Long waves and cyclone waves", Tellus 1
